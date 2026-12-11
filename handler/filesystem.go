@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/alexhokl/helper/inthelper"
 	"github.com/gliderlabs/ssh"
 	"github.com/pkg/sftp"
 )
@@ -257,9 +258,9 @@ func (h *FileSystemRequestHandler) Filecmd(r *sftp.Request) error {
 			return fmt.Errorf("setting file ownership is not supported")
 		}
 		if attrFlags.Size {
-			fileSize := getFileSize(r)
-			if fileSize < 0 {
-				return fmt.Errorf("invalid file size: %d", fileSize)
+			fileSize, err := getFileSize(r)
+			if err != nil {
+				return fmt.Errorf("invalid file size: %w", err)
 			}
 			// Opened for writing: ftruncate requires a writable descriptor
 			// and fails with EINVAL on a read-only one. Only files are opened
@@ -592,11 +593,13 @@ func getFileFlags(flags sftp.FileOpenFlags) int {
 	return fileFlags
 }
 
-func getFileSize(r *sftp.Request) int64 {
+// getFileSize returns the size attribute of r, or 0 if it carries none. The
+// SFTP size is a uint64, so a value beyond the range of int64 is an error.
+func getFileSize(r *sftp.Request) (int64, error) {
 	if r.AttrFlags().Size {
-		return int64(r.Attributes().Size)
+		return inthelper.ToInt64(r.Attributes().Size)
 	}
-	return 0
+	return 0, nil
 }
 
 func getWritePermission(r *sftp.Request) os.FileMode {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -706,13 +707,31 @@ func TestFilecmd_SetstatTruncate(t *testing.T) {
 	r := newRequest("Setstat", "/truncate.txt", sshFileXferAttrSize)
 	r.Attrs = attrs
 	require.True(t, r.AttrFlags().Size, "the request should carry a size attribute")
-	require.Equal(t, int64(4), getFileSize(r))
+	size, err := getFileSize(r)
+	require.NoError(t, err)
+	require.Equal(t, int64(4), size)
 
 	require.NoError(t, h.Filecmd(r), "Setstat with a size should truncate the file")
 
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, []byte("0123"), got)
+}
+
+// TestFilecmd_SetstatSizeOverflow checks that a size beyond the range of int64
+// is rejected instead of wrapping to a negative length.
+func TestFilecmd_SetstatSizeOverflow(t *testing.T) {
+	h, _ := newTestHandler(t)
+
+	attrs := make([]byte, 8)
+	binary.BigEndian.PutUint64(attrs, math.MaxUint64)
+
+	r := newRequest("Setstat", "/truncate.txt", sshFileXferAttrSize)
+	r.Attrs = attrs
+
+	_, err := getFileSize(r)
+	require.Error(t, err)
+	require.ErrorContains(t, h.Filecmd(r), "invalid file size")
 }
 
 // TestFilecmd_SetstatPermissions guards against the silent no-op: a Setstat
