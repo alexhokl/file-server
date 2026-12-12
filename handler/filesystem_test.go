@@ -9,10 +9,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/pkg/sftp"
 	"github.com/stretchr/testify/assert"
@@ -68,6 +70,25 @@ func newTestHandler(t *testing.T) (*FileSystemRequestHandler, string) {
 func newRequest(method, path string, flags uint32) *sftp.Request {
 	r := sftp.NewRequest(method, path)
 	r.Flags = flags
+	return r
+}
+
+// newAttrRequest builds a Setstat or Mkdir request carrying the given
+// attribute flags (sshFileXferAttr*).
+//
+// Since v1.13.13, pkg/sftp reads AttrFlags and Attributes from an unexported
+// attrFlags field rather than Flags, so that an Open request's pflags are not
+// mistaken for attribute flags. Only the request server sets that field, from
+// the packet, and it sets both Flags and attrFlags for Setstat. This mirrors
+// that, writing attrFlags through reflection as there is no exported setter.
+func newAttrRequest(t *testing.T, method, path string, attrFlags uint32) *sftp.Request {
+	t.Helper()
+
+	r := newRequest(method, path, attrFlags)
+	field := reflect.ValueOf(r).Elem().FieldByName("attrFlags")
+	require.True(t, field.IsValid() && field.Kind() == reflect.Uint32,
+		"sftp.Request has no uint32 attrFlags field; update newAttrRequest for this pkg/sftp version")
+	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().SetUint(uint64(attrFlags))
 	return r
 }
 
@@ -428,7 +449,7 @@ func TestFilecmd_MkdirRequestedPermissions(t *testing.T) {
 	attrs := make([]byte, 4)
 	binary.BigEndian.PutUint32(attrs, 0o755)
 
-	r := newRequest("Mkdir", "/requested", sshFileXferAttrPermissions)
+	r := newAttrRequest(t, "Mkdir", "/requested", sshFileXferAttrPermissions)
 	r.Attrs = attrs
 	require.True(t, r.AttrFlags().Permissions)
 
@@ -704,7 +725,7 @@ func TestFilecmd_SetstatTruncate(t *testing.T) {
 	attrs := make([]byte, 8)
 	binary.BigEndian.PutUint64(attrs, 4)
 
-	r := newRequest("Setstat", "/truncate.txt", sshFileXferAttrSize)
+	r := newAttrRequest(t, "Setstat", "/truncate.txt", sshFileXferAttrSize)
 	r.Attrs = attrs
 	require.True(t, r.AttrFlags().Size, "the request should carry a size attribute")
 	size, err := getFileSize(r)
@@ -726,7 +747,7 @@ func TestFilecmd_SetstatSizeOverflow(t *testing.T) {
 	attrs := make([]byte, 8)
 	binary.BigEndian.PutUint64(attrs, math.MaxUint64)
 
-	r := newRequest("Setstat", "/truncate.txt", sshFileXferAttrSize)
+	r := newAttrRequest(t, "Setstat", "/truncate.txt", sshFileXferAttrSize)
 	r.Attrs = attrs
 
 	_, err := getFileSize(r)
@@ -745,7 +766,7 @@ func TestFilecmd_SetstatPermissions(t *testing.T) {
 	attrs := make([]byte, 4)
 	binary.BigEndian.PutUint32(attrs, 0o644)
 
-	r := newRequest("Setstat", "/chmod.txt", sshFileXferAttrPermissions)
+	r := newAttrRequest(t, "Setstat", "/chmod.txt", sshFileXferAttrPermissions)
 	r.Attrs = attrs
 	require.True(t, r.AttrFlags().Permissions)
 
@@ -771,7 +792,7 @@ func TestFilecmd_SetstatTimes(t *testing.T) {
 	binary.BigEndian.PutUint32(attrs[0:4], uint32(wantAtime.Unix()))
 	binary.BigEndian.PutUint32(attrs[4:8], uint32(wantMtime.Unix()))
 
-	r := newRequest("Setstat", "/times.txt", sshFileXferAttrAcmodtime)
+	r := newAttrRequest(t, "Setstat", "/times.txt", sshFileXferAttrAcmodtime)
 	r.Attrs = attrs
 	require.True(t, r.AttrFlags().Acmodtime)
 
@@ -793,7 +814,7 @@ func TestFilecmd_SetstatOnDirectory(t *testing.T) {
 	attrs := make([]byte, 4)
 	binary.BigEndian.PutUint32(attrs, 0o755)
 
-	r := newRequest("Setstat", "/d", sshFileXferAttrPermissions)
+	r := newAttrRequest(t, "Setstat", "/d", sshFileXferAttrPermissions)
 	r.Attrs = attrs
 
 	require.NoError(t, h.Filecmd(r), "Setstat must be able to change a directory's permissions")
@@ -817,7 +838,7 @@ func TestFilecmd_SetstatSizeAndPermissions(t *testing.T) {
 	binary.BigEndian.PutUint32(attrs[8:12], 0o640)
 
 	flags := uint32(sshFileXferAttrSize | sshFileXferAttrPermissions)
-	r := newRequest("Setstat", "/both.txt", flags)
+	r := newAttrRequest(t, "Setstat", "/both.txt", flags)
 	r.Attrs = attrs
 	require.True(t, r.AttrFlags().Size)
 	require.True(t, r.AttrFlags().Permissions)
@@ -849,7 +870,7 @@ func TestFilecmd_SetstatOwnershipRejected(t *testing.T) {
 	binary.BigEndian.PutUint32(attrs[0:4], 1000)
 	binary.BigEndian.PutUint32(attrs[4:8], 1000)
 
-	r := newRequest("Setstat", "/owned.txt", sshFileXferAttrUidGid)
+	r := newAttrRequest(t, "Setstat", "/owned.txt", sshFileXferAttrUidGid)
 	r.Attrs = attrs
 	require.True(t, r.AttrFlags().UidGid)
 

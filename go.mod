@@ -6,7 +6,7 @@ require (
 	github.com/alexhokl/helper v0.0.100
 	github.com/gin-gonic/gin v1.9.1
 	github.com/gliderlabs/ssh v0.3.7
-	github.com/pkg/sftp v1.13.7
+	github.com/pkg/sftp v1.13.13
 	github.com/spf13/viper v1.20.1
 	github.com/stretchr/testify v1.11.1
 	github.com/swaggo/files v1.0.1
