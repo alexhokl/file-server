@@ -3,7 +3,7 @@ module github.com/alexhokl/file-server
 go 1.27.5
 
 require (
-	github.com/alexhokl/helper v0.0.100
+	github.com/alexhokl/helper v0.0.102
 	github.com/gin-gonic/gin v1.9.1
 	github.com/gliderlabs/ssh v0.3.7
 	github.com/pkg/sftp v1.13.13
