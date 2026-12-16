@@ -7,7 +7,7 @@ Go SFTP file server with an HTTP admin API. Single Go module, no submodules.
 - `task build` — `go build -o /dev/null`
 - `task test` — `go test -v ./...`; the `api/` tests skip without a test database (see below)
 - `task test-api` — starts the db container, creates `file_server_test` if missing, and runs `go test -v ./api/` against it
-- `task lint` — `golangci-lint run`; `task sec` — `gosec ./...`
+- `task lint` — `golangci-lint run` without its limits on repeated issues; `task sec` — `gosec ./...`
 - `task run` — starts Postgres via `docker compose up db -d`, then `go run .` with the `FILESERVER_*` env vars preset (the SSH idle timeout and connection cap are left at their defaults)
 - `task swagger` — `swag init` (regenerates `docs/`); `task swagger-fmt`-equivalent is `task swagger-format`
 - `task image` — container build via `ko` (not a Dockerfile)
